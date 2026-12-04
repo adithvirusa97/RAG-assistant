@@ -1,0 +1,7 @@
+env/
+data/
+notebook/
+faiss_store/
+faiss_store_test/
+__pycache__/
+venv/
