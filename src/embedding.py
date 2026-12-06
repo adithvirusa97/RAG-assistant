@@ -1,11 +1,6 @@
 import numpy as np
-import os
 from sentence_transformers import SentenceTransformer
-import chromadb
-from chromadb.config import Settings
-import uuid
-from typing import List,Dict,Any,Tuple
-from sklearn.metrics.pairwise import cosine_similarity
+from typing import List,Any
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 

@@ -1,14 +1,13 @@
 import os
 from sentence_transformers import SentenceTransformer
-from typing import List,Dict,Any,Tuple
+from typing import List,Any
 from src.embedding import EmbeddingPipeline
 import numpy as np
 import faiss,pickle
 from collections import Counter
 import hashlib
 from collections import defaultdict
-from langchain_core.documents import Document
-import json, tempfile
+import tempfile
 
 
 class FaissVectorStore:
@@ -126,11 +125,8 @@ class FaissVectorStore:
             metadatas
         )
 
-        self.save()
-
         print(f"Vector store built and saved to {self.persist_dir}")
     def add_embeddings(self, embeddings, metadatas=None):
-
         embeddings = np.asarray(embeddings, dtype=np.float32)
 
         if embeddings.ndim != 2:
@@ -154,43 +150,106 @@ class FaissVectorStore:
             raise ValueError("Metadata is required")
 
         if len(embeddings) != len(metadatas):
-            raise ValueError(
-                "Embedding count and metadata count do not match"
-            )
+            raise ValueError("Embedding and metadata counts do not match")
 
-        if self.index is None:
-            self.index = faiss.IndexFlatIP(expected_dim)
+        if not all(isinstance(item, dict) for item in metadatas):
+            raise ValueError("Every metadata entry must be a dictionary")
 
-        if self.index.d != expected_dim:
-            raise ValueError("FAISS index dimension mismatch")
+        if self.index is not None:
+            if self.index.d != expected_dim:
+                raise ValueError("FAISS index dimension mismatch")
 
-        if self.index.ntotal != len(self.metadata):
-            raise ValueError("FAISS index and metadata are inconsistent")
+            if self.index.ntotal != len(self.metadata):
+                raise ValueError("FAISS index and metadata are inconsistent")
 
-        faiss.normalize_L2(embeddings)
+            candidate_index = faiss.IndexFlatIP(expected_dim)
 
-        self.index.add(embeddings)
+            if self.index.ntotal:
+                existing = self.index.reconstruct_n(
+                    0, self.index.ntotal
+                )
+                candidate_index.add(
+                    np.ascontiguousarray(existing, dtype=np.float32)
+                )
+        else:
+            candidate_index = faiss.IndexFlatIP(expected_dim)
 
-        self.metadata.extend(metadatas)
+        new_embeddings = np.ascontiguousarray(embeddings.copy())
+
+        # Reject zero-length vectors before normalization.
+        norms = np.linalg.norm(new_embeddings, axis=1)
+        if np.any(norms == 0):
+            raise ValueError("Zero-length embeddings are not allowed")
+
+        faiss.normalize_L2(new_embeddings)
+        candidate_index.add(new_embeddings)
+
+        candidate_metadata = self.metadata + list(metadatas)
+
+        if candidate_index.ntotal != len(candidate_metadata):
+            raise ValueError("Candidate index and metadata mismatch")
+
+        # Preserve the previous in-memory state.
+        old_index = self.index
+        old_metadata = self.metadata
+
+        # Commit candidate and persist it.
+        self.index = candidate_index
+        self.metadata = candidate_metadata
+
+        try:
+            self.save()
+        except Exception:
+            self.index = old_index
+            self.metadata = old_metadata
+            raise
 
         print(
-            f"Added {len(embeddings)} embeddings. "
+            f"Added {len(new_embeddings)} embeddings. "
             f"Total vectors: {self.index.ntotal}"
         )
     def save(self):
-
         if self.index is None:
             raise ValueError("FAISS index is not initialized")
 
         if self.index.ntotal != len(self.metadata):
             raise ValueError("FAISS index and metadata mismatch")
 
-        faiss.write_index(self.index, self.faiss_path)
+        temp_faiss = None
+        temp_metadata = None
 
-        with open(self.meta_path, "wb") as f:
-            pickle.dump(self.metadata, f)
+        try:
+            faiss_fd, temp_faiss = tempfile.mkstemp(
+                prefix=".faiss_",
+                suffix=".tmp",
+                dir=self.persist_dir
+            )
+            os.close(faiss_fd)
 
-        print("Vector store saved successfully")
+            metadata_fd, temp_metadata = tempfile.mkstemp(
+                prefix=".metadata_",
+                suffix=".tmp",
+                dir=self.persist_dir
+            )
+            os.close(metadata_fd)
+
+            faiss.write_index(self.index, temp_faiss)
+
+
+            with open(temp_metadata, "wb") as f:
+                pickle.dump(self.metadata, f)
+                f.flush()
+                os.fsync(f.fileno())
+
+            os.replace(temp_faiss, self.faiss_path)
+            os.replace(temp_metadata, self.meta_path)
+
+            print("Vector store saved successfully")
+
+        finally:
+            for path in (temp_faiss, temp_metadata):
+                if path and os.path.exists(path):
+                    os.remove(path)
     def load(self):
 
         if not os.path.exists(self.faiss_path):
@@ -222,25 +281,44 @@ class FaissVectorStore:
 
     def search(self, query_embeddings: np.ndarray, top_k: int = 5):
 
+        if not isinstance(top_k, int) or top_k <= 0:
+            raise ValueError("top_k must be a positive integer")
+
         if self.index is None or self.index.ntotal == 0:
             return []
 
-        S, I = self.index.search(query_embeddings, top_k)
+        query_embeddings = np.asarray(
+            query_embeddings,
+            dtype=np.float32
+        )
+
+        if query_embeddings.ndim != 2:
+            raise ValueError("Query embeddings must be a 2D array")
+
+        if query_embeddings.shape[1] != self.index.d:
+            raise ValueError("Query embedding dimension mismatch")
+
+        if not np.isfinite(query_embeddings).all():
+            raise ValueError("Query embeddings contain invalid values")
+
+        faiss.normalize_L2(query_embeddings)
+
+        scores, indices = self.index.search(
+            query_embeddings,
+            min(top_k, self.index.ntotal)
+        )
 
         results = []
 
-        for idx, score in zip(I[0], S[0]):
+        for idx, score in zip(indices[0], scores[0]):
 
             if idx < 0:
                 continue
 
-            meta = self.metadata[idx]
-
-
             results.append({
-                "index": idx,
+                "index": int(idx),
                 "score": float(score),
-                "metadata": meta
+                "metadata": self.metadata[idx]
             })
 
         return results

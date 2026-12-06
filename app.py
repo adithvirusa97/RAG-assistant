@@ -24,6 +24,7 @@ if __name__=="__main__":
     rag_search.add_youtube_video("https://youtu.be/2B-VAxCmhgA?si=PhBWbw3ASwXyo5yw") # channels
     response = rag_search.search_and_summarize(
         "What is channels?"
+        # "Who won the FIFA World Cup?"
         # "How to add a CLI entry point"
     )
     print(response)

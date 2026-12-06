@@ -4,7 +4,15 @@ from src.vector_store import FaissVectorStore
 from langchain_groq import ChatGroq
 from pathlib import Path
 from src.data_loader import load_all_documents,load_youtube_transcript,extract_youtube_video_id
-
+from src.config import (
+    DATA_DIR,
+    FAISS_DIR,
+    EMBEDDING_MODEL,
+    LLM_MODEL,
+    GROQ_API_KEY,
+    DEFAULT_TOP_K,
+    MIN_SIMILARITY,
+)
 
 
 
@@ -16,69 +24,132 @@ load_dotenv(dotenv_path=env_path)
 
 
 class RAGSearch:
-    def __init__(self, persist_dir: str = "faiss_store", embedding_model: str = "all-MiniLM-L6-v2", llm_model: str = "openai/gpt-oss-120b"):
-        self.vectorstore = FaissVectorStore(persist_dir, embedding_model)
+    def __init__(self):
+        self.vectorstore = FaissVectorStore(
+            persist_dir=str(FAISS_DIR),
+            embedding_model=EMBEDDING_MODEL
+        )
 
-        faiss_path = os.path.join(persist_dir, "faiss.index")
-        meta_path = os.path.join(persist_dir, "metadata.pkl")
-        if not (os.path.exists(faiss_path) and os.path.exists(meta_path)):
-           
-            docs = load_all_documents("data")
+        if self.vectorstore.index is None:
+
+            docs = load_all_documents(str(DATA_DIR))
+
+            if not docs:
+                raise ValueError("No documents available for ingestion")
+
             self.vectorstore.build_from_documents(docs)
-        else:
-            self.vectorstore.load()
+
         self.vectorstore.show_source_distribution()
+
         groq_api_key = os.getenv("GROQ_API_KEY")
+
         if not groq_api_key:
             raise ValueError("GROQ_API_KEY is missing")
 
-        self.llm = ChatGroq(groq_api_key=groq_api_key, model_name=llm_model,temperature=0.1,max_tokens=1024)
-        print(f"Groq LLM initialized: {llm_model}")
+        self.llm = ChatGroq(
+            groq_api_key=GROQ_API_KEY,
+            model_name=LLM_MODEL,
+            temperature=0.1,
+            max_tokens=1024
+        )
 
-    def search_and_summarize(self, query: str, top_k: int = 5) -> str:
+        print(f"Groq LLM initialized: {LLM_MODEL}")
+
+    def search_and_summarize(
+        self,
+        query: str,
+        top_k: int = DEFAULT_TOP_K
+    ) -> str:
+
         results = self.vectorstore.query(query, top_k=top_k)
-        # MIN_SIMILARITY = 0.40
 
-        # filtered_results = [
-        #     result
-        #     for result in results
-        #     if result["score"] >= MIN_SIMILARITY
-        # ]
-        # results=filtered_results
-        if not results:
+        filtered_results = [
+            result
+            for result in results
+            if result["score"] >= MIN_SIMILARITY
+        ]
+
+        if not filtered_results:
             return "I don't know based on the available documents."
-        texts = []
 
-        for result in results:
+        texts = []
+        sources = {}
+
+        for result in filtered_results:
             metadata = result.get("metadata") or {}
 
             text = metadata.get("text")
+            source = metadata.get("source")
 
-            if text:
-                texts.append(text)
+            if not text:
+                continue
+
+            texts.append(text)
+
+            if source:
+                page = metadata.get("page")
+
+                source_key = (source, page)
+
+                if source_key not in sources:
+                    sources[source_key] = {
+                        "source": source,
+                        "page": page,
+                        "score": result["score"]
+                    }
+
+        if not texts:
+            return "No relevant documents found."
 
         context = "\n\n".join(texts)
-        if not context:
-            return "No relevant documents found."
+
         prompt = f"""
-            You are a helpful assistant.
+        You are a helpful assistant.
 
-            Answer the question using only the
-            provided context.
+        Answer the question using only the provided context.
 
-            If the answer is not available in
-            the context, say you don't know.
+        If the answer is unavailable in the context,
+        say you don't know.
 
-            Context:
-            {context}
+        Context:
+        {context}
 
-            Question:
-            {query}
+        Question:
+        {query}
 
-            Answer:
+        Answer:
         """
+
         response = self.llm.invoke([prompt])
-        return response.content
+
+        answer = response.content
+
+        citation_text = []
+
+        for index, item in enumerate(sources.values(), start=1):
+
+            source = item["source"]
+            page = item["page"]
+            score = item["score"]
+
+            if source.startswith("http"):
+                source_name = source
+            else:
+                source_name = os.path.basename(source)
+
+            citation = f"{index}. {source_name}"
+
+            if page is not None and not source.startswith("http"):
+                citation += f" | Page: {page + 1}"
+
+            citation += f" | Relevance: {score:.2f}"
+
+            citation_text.append(citation)
+
+        if citation_text:
+            answer += "\n\nSources:\n" + "\n".join(citation_text)
+
+        return answer
     
     def add_youtube_video(self, url: str):
         video_id = extract_youtube_video_id(url)
