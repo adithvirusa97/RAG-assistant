@@ -1,42 +1,61 @@
 # Document & YouTube RAG Assistant
 
-A Django-based Retrieval-Augmented Generation (RAG) application that allows users to upload PDF and TXT documents, ingest English YouTube transcripts, and ask questions about their content.
+A Django-based Retrieval-Augmented Generation (RAG) application for asking questions about your own documents and English YouTube video transcripts.
 
-The application uses Sentence Transformers to generate text embeddings, FAISS for similarity-based retrieval, and Groq-hosted LLM inference to generate context-grounded answers with source references.
+This project started as a hands-on exploration of RAG: understanding document ingestion, chunking, embeddings, vector search and LLM-based answer generation. I then integrated the pipeline into a Django application so it could be used through an interactive web interface rather than only through scripts or notebooks.
+
+The application uses Sentence Transformers to create embeddings, FAISS for similarity-based retrieval, Groq for LLM inference, and PostgreSQL to persist chat conversations and messages.
 
 ## Features
 
-- Upload and index PDF and TXT documents.
-- Ingest English YouTube transcripts using a video URL.
-- Split documents and transcripts into overlapping text chunks.
-- Generate embeddings using `sentence-transformers/all-MiniLM-L6-v2` (384-dimensional embeddings).
-- Store and retrieve embeddings using a persistent FAISS index.
-- Perform similarity-based retrieval with a configurable threshold.
-- Generate context-grounded answers using the Groq API.
-- Return structured source references separately from generated answers.
-- Display source filenames, relevant page numbers, document IDs, and URLs where available.
+### RAG and document ingestion
+- Upload PDF and TXT files through the Django interface.
+- Ingest English YouTube transcripts using a YouTube video URL.
+- Load PDF, TXT and CSV files from the local data directory through the document-loading pipeline.
+- Split content into overlapping chunks before embedding.
+- Generate 384-dimensional embeddings using `sentence-transformers/all-MiniLM-L6-v2`.
+- Store embeddings and metadata in a persistent FAISS index.
+- Retrieve relevant chunks using similarity search and a configurable score threshold.
+- Generate context-grounded answers with the Groq API.
+- Return source references separately from the generated answer.
+
+### Document management
+- List indexed documents.
+- View document details and associated metadata.
+- Delete indexed documents.
 - Detect duplicate uploaded files using SHA-256 content hashes.
-- Prevent duplicate document and YouTube transcript ingestion.
-- List and delete indexed documents.
-- Maintain conversation history.
-- Support conversation renaming and deletion.
-- Handle empty vector stores without preventing application startup.
+- Prevent duplicate YouTube video ingestion.
+
+### Chat interface
+- Ask questions through the Django web UI.
+- Create and manage multiple conversations.
+- Rename and delete conversations.
+- Persist conversation messages and source references in PostgreSQL.
+- Retrieve previous conversation history.
+
+### Application behavior
+- Start with an empty vector store when no FAISS index exists.
+- Load existing persisted FAISS data on startup.
+- Return a no-relevant-context response when the indexed content cannot answer a question.
 
 ## Technology Stack
 
-| Component | Technology |
+| Area | Technology |
 |---|---|
-| Backend / Web Framework | Python, Django |
-| Document Loading | LangChain Community Loaders, PyMuPDF |
-| Text Splitting | RecursiveCharacterTextSplitter |
+| Programming language | Python 3.12 |
+| Web framework | Django |
+| Application server | Gunicorn |
+| Document loaders | LangChain Community, PyMuPDF |
+| CSV loading | LangChain CSVLoader |
+| Text splitting | RecursiveCharacterTextSplitter |
 | Embeddings | Sentence Transformers |
-| Embedding Model | all-MiniLM-L6-v2 |
-| Vector Database | FAISS |
-| Similarity Search | IndexFlatIP |
-| LLM | Groq API |
-| Default LLM Model | openai/gpt-oss-120b |
-| YouTube Transcripts | YouTube Transcript API |
-| Relational Database | PostgreSQL |
+| Embedding model | `all-MiniLM-L6-v2` |
+| Vector store | FAISS (`faiss-cpu`) |
+| Similarity search | FAISS `IndexFlatIP` |
+| LLM integration | LangChain Groq |
+| LLM provider/model | Groq API / `openai/gpt-oss-120b` |
+| YouTube transcripts | `youtube-transcript-api` |
+| Relational database | PostgreSQL |
 | Containerization | Docker |
 
 ## Architecture
@@ -46,119 +65,116 @@ flowchart TD
     U[User] --> UI[Django Web Interface]
     UI --> V[Django Views and Services]
 
-    V -->|Upload PDF / TXT| L[Document Loaders]
-    V -->|YouTube URL| Y[YouTube Transcript Loader]
+    V -->|PDF / TXT upload| DL[Document Loaders]
+    V -->|YouTube URL| YT[YouTube Transcript Loader]
 
-    L --> S[Text Chunking]
-    Y --> S
-
-    S --> E[Sentence Transformers Embeddings]
-    E --> F[(FAISS Vector Store)]
-    F --> FS[(Persistent FAISS Index and Metadata)]
+    DL --> CH[Text Chunking]
+    YT --> CH
+    CH --> EM[Sentence Transformers]
+    EM --> VS[(FAISS Vector Store)]
+    VS --> FS[(Persistent Index and Metadata)]
 
     UI -->|Question| V
-    V --> Q[Query Embedding]
-    Q --> F
-
-    F -->|Relevant Chunks| C[Context Construction]
-    C --> G[Groq LLM]
-    G --> A[Answer and Structured Sources]
-    A --> UI
+    V --> QE[Query Embedding]
+    QE --> VS
+    VS -->|Relevant chunks| CTX[Context Construction]
+    CTX --> LLM[Groq LLM]
+    LLM --> ANS[Answer and Source References]
+    ANS --> UI
 
     V <--> DB[(PostgreSQL)]
-    DB --- H[Conversation and Message History]
+    DB --- HIST[Conversations and Messages]
 ```
 
-## RAG Query Flow
+## How RAG Works in This Application
 
-1. The user submits a question through the Django web interface.
-2. The question is converted into an embedding using the same Sentence Transformers model used during document ingestion.
-3. FAISS searches the vector index and retrieves the nearest matching chunks.
-4. Retrieved chunks are filtered using the configured `MIN_SIMILARITY` threshold.
-5. The remaining relevant text chunks are combined into a context.
-6. The context and question are passed to the Groq LLM.
-7. The LLM generates an answer using only the supplied context.
-8. If the available context does not contain the answer, the application returns an appropriate "I don't know" response.
-9. The application returns the generated answer and structured source references separately.
+1. A user submits a question through the Django chat interface.
+2. The question is converted into an embedding using the same Sentence Transformers model used for document ingestion.
+3. FAISS searches the vector index for the nearest matching chunks.
+4. Results below the configured `MIN_SIMILARITY` threshold are filtered out.
+5. The remaining chunks are assembled into context.
+6. The question and retrieved context are sent to the Groq-hosted LLM.
+7. The LLM generates an answer based on the supplied context.
+8. If no relevant chunks are available, the application returns a response indicating that the answer is not available in the indexed content.
+9. The answer and structured source references are returned to the Django interface.
 
-Source references can contain:
-- Source filename or URL.
-- Relevant page numbers, where available.
-- Document ID.
-- Source URL, for YouTube content.
+Source references may include the source filename or URL, page numbers (where available), document ID and YouTube URL.
 
-## Document Ingestion Flow
+## Document Ingestion
 
-### PDF and TXT Documents
+### PDF and TXT uploads through the web UI
 
-1. The user uploads a supported document.
-2. The application validates the file and checks for duplicates using SHA-256 content hashing.
-3. The document loader extracts the content.
-4. The extracted content is split into overlapping chunks.
-5. Sentence Transformers generates embeddings for the chunks.
-6. The embeddings and associated metadata are added to FAISS.
-7. The updated vector index and metadata are persisted.
+1. The user selects a PDF or TXT file.
+2. The application validates the file type.
+3. A SHA-256 hash is calculated to check whether the same file has already been indexed.
+4. The appropriate loader extracts the document content.
+5. The content is split into chunks.
+6. Embeddings are generated and added to FAISS with associated metadata.
+7. The FAISS index and metadata are persisted.
 
-### YouTube Transcripts
+### YouTube transcript ingestion
 
-1. The user submits a YouTube video URL.
-2. The application extracts the video ID.
-3. The YouTube Transcript API retrieves the available English transcript.
-4. The transcript is split into overlapping chunks.
-5. Embeddings are generated for the transcript chunks.
-6. The embeddings and metadata are stored in FAISS.
-7. Duplicate video ingestion is prevented.
+1. The user submits a YouTube URL or video ID.
+2. The application extracts and validates the video ID.
+3. `youtube-transcript-api` attempts to retrieve an English transcript.
+4. The transcript is split into chunks and embedded.
+5. The embeddings and transcript metadata are added to FAISS.
+6. Existing video IDs are checked to prevent duplicate ingestion.
 
-## Empty-Store Behavior
+Transcript retrieval depends on YouTube transcript availability and access from the environment running the application.
 
-The application supports startup even when no documents have been indexed.
+### Local bulk document loading
 
-When an existing FAISS index is available, the application loads the persisted index and its metadata.
-
-When the index is missing, the application initializes an empty vector store. Existing documents in the configured data directory can be loaded during initial indexing.
-
-Files inside `data/uploads/` are excluded from bulk directory indexing because uploaded documents are handled separately through the upload workflow.
-
-The first successful document or YouTube ingestion creates and persists the FAISS index and metadata.
-
-Questions submitted before any content is indexed return an appropriate no-relevant-results response rather than preventing the application from starting.
+The document-loading pipeline can load PDF, TXT and CSV files placed in the configured `data/` directory. Files inside `data/uploads/` are excluded from this bulk-loading process because uploaded documents are handled separately through the web workflow.
 
 ## Project Structure
 
 ```text
 .
-├── app.py                  # Optional command-line RAG entry point
+├── app.py                       # Optional command-line RAG entry point
 ├── src/
-│   ├── config.py           # RAG configuration and paths
-│   ├── data_loader.py      # PDF, TXT, CSV and YouTube loaders
-│   ├── embedding.py        # Text splitting and embedding generation
-│   ├── search.py           # Similarity retrieval and Groq answer generation
-│   └── vector_store.py     # FAISS operations and metadata persistence
+│   ├── __init__.py
+│   ├── config.py                # RAG settings, paths and model configuration
+│   ├── data_loader.py           # PDF, TXT, CSV and YouTube transcript loaders
+│   ├── embedding.py             # Text splitting and embedding generation
+│   ├── search.py                # Retrieval and Groq answer generation
+│   └── vector_store.py          # FAISS indexing, search and metadata operations
 ├── webapp/
-│   ├── config/             # Django project configuration
-│   └── rag/                # Django application, views, services and models
-├── data/                   # Local source documents (not committed)
-│   └── uploads/            # Uploaded documents
-├── faiss_store/            # Persistent FAISS index and metadata
+│   ├── manage.py
+│   ├── config/
+│   │   ├── settings.py           # Django settings and PostgreSQL configuration
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   └── rag/
+│       ├── migrations/           # Database migrations
+│       ├── templates/rag/         # Django chat interface
+│       ├── models.py              # Conversation and ChatMessage models
+│       ├── services.py            # RAG and persistence integration
+│       ├── views.py               # Chat, upload and management endpoints
+│       └── urls.py
+├── data/                         # Local source documents (not committed)
+│   └── uploads/                  # Uploaded documents
+├── faiss_store/                  # Persisted FAISS index and metadata
 ├── env/
-│   ├── .env                # Application environment variables
-│   └── docker.env          # Docker environment variables
+│   ├── .env                      # Groq API key and application secrets
+│   └── docker.env                # Docker/PostgreSQL environment variables
 ├── Dockerfile
 ├── docker-compose.yml
-└── requirements.txt
+├── requirements.txt
+└── README.md
 ```
 
-## Configuration
+Runtime directories such as `data/`, `faiss_store/` and `env/` are environment-specific and should not contain committed secrets or private documents.
 
-The application uses environment variables for API credentials and database configuration.
+## Configuration
 
 Create the environment directory:
 
 ```bash
-mkdir -p env
+mkdir -p env data faiss_store
 ```
 
-### Groq API Configuration
+### 1. Groq API key
 
 Create `env/.env`:
 
@@ -166,145 +182,206 @@ Create `env/.env`:
 GROQ_API_KEY=your_groq_api_key
 ```
 
-### Local PostgreSQL Configuration
+The RAG configuration reads this file to initialize the Groq integration. The key is required when the application needs to generate an answer.
 
-For a local development setup, export the following environment variables:
+### 2. PostgreSQL settings for Docker Compose
 
-```bash
-export POSTGRES_DB=rag_chat
-export POSTGRES_USER=rag_user
-export POSTGRES_PASSWORD=your_database_password
-export DB_HOST=localhost
-export DB_PORT=5432
-```
-
-### Docker PostgreSQL Configuration
-
-For Docker Compose, create `env/docker.env` with the following environment variables:
+Create `env/docker.env`:
 
 ```dotenv
 POSTGRES_DB=rag_chat
 POSTGRES_USER=rag_user
-POSTGRES_PASSWORD=your_database_password
+POSTGRES_PASSWORD=change_this_password
 DB_HOST=db
 DB_PORT=5432
 ```
 
-Docker Compose loads these environment variables into the respective containers.
+Docker Compose uses this file to configure the PostgreSQL container and passes the database settings to the Django container.
 
-Keep actual database passwords and API keys out of source control. The `env/`, `data/`, and `faiss_store/` directories contain environment-specific or runtime data and should be excluded from Git.
+### 3. PostgreSQL settings for local development
 
-## Running Locally
+For a local PostgreSQL instance, configure the following environment variables in your shell or development environment:
 
-### Requirements
+```bash
+export POSTGRES_DB=rag_chat
+export POSTGRES_USER=rag_user
+export POSTGRES_PASSWORD=change_this_password
+export DB_HOST=localhost
+export DB_PORT=5432
+```
+
+The Django settings read these variables directly from the process environment.
+
+> Keep API keys, passwords and production secrets out of Git. Use strong values for deployment and configure the appropriate Django `ALLOWED_HOSTS` and `SECRET_KEY` for your environment.
+
+## Run Locally
+
+### Prerequisites
 
 - Python 3.12
 - PostgreSQL
-- Groq API key
+- A Groq API key
+- Git
 
-### Setup
+### 1. Clone the repository
 
-Create and activate a virtual environment:
+```bash
+git clone <your-repository-url>
+cd <repository-directory>
+```
+
+### 2. Create and activate a virtual environment
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
 ```
 
-Install dependencies:
+### 3. Install dependencies
 
 ```bash
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Create the required directories:
+### 4. Configure environment variables
+
+Create `env/.env` with your `GROQ_API_KEY`, and export the PostgreSQL variables as described above.
+
+Ensure PostgreSQL is running and that the configured database and user exist.
+
+### 5. Create runtime directories and apply migrations
 
 ```bash
 mkdir -p data faiss_store
-```
-
-Apply database migrations:
-
-```bash
 python webapp/manage.py migrate
 ```
 
-Start the Django development server:
+### 6. Start Django
 
 ```bash
 python webapp/manage.py runserver
 ```
 
-Open the application:
+Open the application at:
 
 ```text
 http://127.0.0.1:8000/
 ```
 
-## Running with Docker Compose
+The local Django development server is intended for development, not production deployment.
 
-Create the required environment files:
+## Run with Docker Compose
 
-- `env/.env`
-- `env/docker.env`
+### 1. Configure environment files
 
-Build and start the application:
+Create both files:
+
+- `env/.env` — contains `GROQ_API_KEY`.
+- `env/docker.env` — contains the PostgreSQL variables shown above.
+
+### 2. Build and start the containers
 
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-Run database migrations:
+The Compose configuration starts PostgreSQL and the Django application. The web container runs Django through Gunicorn.
+
+### 3. Apply database migrations
 
 ```bash
-docker compose exec web python webapp/manage.py makemigrations
 docker compose exec web python webapp/manage.py migrate
 ```
 
-Replace `web` with your Django service name if it is different in `docker-compose.yml`.
+The project already includes an initial migration, so applying migrations is sufficient for a fresh setup.
 
-The Django application is exposed on port `8000`.
+### 4. Open the application
 
-PostgreSQL data is stored in the named Docker volume `postgres_data`. The application mounts the local `data/` and `faiss_store/` directories so source documents and vector index data persist between container restarts.
+```text
+http://127.0.0.1:8000/
+```
 
-## Configuration Options
+Useful commands:
 
-The main RAG configuration settings are defined in `src/config.py`.
+```bash
+# View container status
+docker compose ps
+
+# Follow application logs
+docker compose logs -f web
+
+# Follow PostgreSQL logs
+docker compose logs -f db
+
+# Stop the containers
+docker compose down
+```
+
+### Docker persistence
+
+- PostgreSQL data is stored in the named Docker volume `postgres_data`.
+- `data/` is mounted from the host into the web container.
+- `faiss_store/` is mounted from the host into the web container.
+- The Django application and RAG source directories are mounted into the web container by the Compose configuration.
+
+Stopping containers does not remove the PostgreSQL named volume. Avoid `docker compose down -v` unless you intentionally want to remove the volume and its database contents.
+
+## RAG Configuration
+
+The main RAG settings are defined in `src/config.py`.
 
 | Setting | Default | Description |
-|---|---|---|
+|---|---:|---|
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence Transformers embedding model |
-| `LLM_MODEL` | `openai/gpt-oss-120b` | Groq-hosted LLM model |
-| `DEFAULT_TOP_K` | `5` | Maximum number of nearest chunks retrieved |
+| `LLM_MODEL` | `openai/gpt-oss-120b` | Model requested through the Groq API |
+| `DEFAULT_TOP_K` | `5` | Number of nearest chunks requested from FAISS |
 | `CHUNK_SIZE` | `1000` | Target chunk size |
 | `CHUNK_OVERLAP` | `100` | Overlap between consecutive chunks |
-| `MIN_SIMILARITY` | `0.30` | Minimum similarity score for retrieved chunks |
+| `MIN_SIMILARITY` | `0.30` | Minimum score for including a retrieved chunk in the LLM context |
 
-### Similarity Search
+### Similarity search
 
-The application uses FAISS `IndexFlatIP` for vector similarity search.
+The vector store uses FAISS `IndexFlatIP`. Embeddings are normalized before indexing, so inner-product scores can be used as cosine-similarity scores.
 
-Embeddings are normalized before indexing, allowing inner product similarity to behave like cosine similarity.
+The retrieval flow first requests the nearest chunks and then filters them using `MIN_SIMILARITY`. If no chunks meet the threshold, the application does not send an empty context to the LLM.
 
-The `MIN_SIMILARITY` setting controls which retrieved chunks are considered relevant enough to include in the LLM context.
+## Data and Persistence
+
+The application uses two types of persistence:
+
+- **FAISS:** Stores document chunk embeddings and associated metadata in the `faiss_store/` directory.
+- **PostgreSQL:** Stores chat conversations and messages, including source references returned with assistant responses.
+
+The vector index is separate from the relational database. Back up both the PostgreSQL data and the FAISS files if you need to preserve the complete application state.
+
+If the FAISS index does not exist, the RAG component initializes an empty vector store. It can then load supported files found in the configured data directory during initialization. The first successful ingestion persists the index and metadata.
 
 ## Current Scope and Limitations
 
-- PDF and TXT uploads are supported through the web application.
-- CSV loading is available through the document-loading pipeline.
-- YouTube transcript ingestion currently supports English transcripts.
-- The application requires a valid Groq API key when answer generation is needed.
-- Answer quality depends on document content, retrieval relevance, chunking, and the selected LLM.
-- The FAISS index and metadata are stored locally.
-- The Docker Compose configuration currently runs Django's development server.
+- The web upload workflow supports PDF and TXT files.
+- CSV loading is available through the local bulk document-loading pipeline; CSV upload is not exposed in the current web upload workflow.
+- YouTube transcript ingestion requests English transcripts. A transcript may not be available for every video.
+- YouTube may restrict transcript requests depending on network, IP or request activity.
+- Answer generation requires a valid Groq API key and an available configured model.
+- Retrieval and answer quality depend on source content, chunking, embedding similarity and the LLM.
+- FAISS data is stored locally; it is not a hosted vector database.
+- The current Django models persist conversations and messages, but the application does not currently implement user-level ownership or authentication for chat/document access.
+- Gunicorn is used in Docker Compose, but a complete production deployment still needs environment-specific security, HTTPS/reverse-proxy, static-file and operational configuration.
 
-## Future Improvements
+## Possible Next Improvements
 
-Potential areas for further development include:
+- Add user authentication and per-user document/conversation access.
+- Add streaming responses to the chat interface.
+- Move long-running ingestion tasks to a background worker.
+- Add retrieval and answer-quality evaluation.
+- Explore reranking and hybrid retrieval.
+- Add support for more document formats.
+- Add automated tests for ingestion, retrieval and conversation workflows.
+- Add deployment configuration for HTTPS, static files, monitoring and backups.
 
-- Automated evaluation of retrieval quality and answer relevance.
-- More advanced retrieval strategies.
-- Support for additional document formats.
-- Improved document processing and ingestion monitoring.
-- Production deployment with a dedicated application server.
-- Authentication and user-level document management.
+## Learning Outcome
+
+This project helped me move from understanding individual RAG components to integrating them into a working application. It brought together document processing, embeddings, vector search, LLM integration, Django, PostgreSQL and Docker in one end-to-end workflow.
+
+The goal was not just to build a chatbot, but to understand how a RAG pipeline works and how it can be exposed through a practical backend application and user interface.
