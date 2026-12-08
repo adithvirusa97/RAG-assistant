@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RAG Assistant</title>
+
+    <style>
+        * {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: #f1f5f9;
+    color: #1e293b;
+}
+
+.container {
+    max-width: 1100px;
+    margin: 30px auto;
+    background: white;
+    border-radius: 14px;
+    padding: 28px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+}
+
+h2 {
+    text-align: center;
+    margin-bottom: 25px;
+    color: #1e293b;
+}
+
+h3 {
+    color: #334155;
+}
+
+#chat-box {
+    height: 450px;
+    overflow-y: auto;
+    border: 1px solid #e2e8f0;
+    padding: 20px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+    background: #f8fafc;
+    display: flex;
+    flex-direction: column;
+}
+
+.message {
+    max-width: 85%;
+    margin: 10px 0;
+    padding: 14px 16px;
+    border-radius: 12px;
+    white-space: pre-wrap;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+}
+
+.user {
+    background: #dbeafe;
+    color: #1e40af;
+    align-self: flex-end;
+    border-bottom-right-radius: 3px;
+}
+
+.assistant {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    color: #334155;
+    align-self: flex-start;
+    border-bottom-left-radius: 3px;
+}
+
+form {
+    display: flex;
+    gap: 10px;
+}
+
+input[type="text"],
+input[type="file"] {
+    flex: 1;
+    min-width: 0;
+    padding: 13px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-size: 14px;
+}
+
+input:focus {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+button {
+    padding: 12px 22px;
+    border: none;
+    border-radius: 8px;
+    background: #2563eb;
+    color: white;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+button:hover {
+    background: #1d4ed8;
+}
+
+button:disabled {
+    background: #94a3b8;
+    cursor: not-allowed;
+}
+
+#upload-status {
+    margin-top: 10px;
+    font-size: 14px;
+}
+
+.upload-success {
+    color: #15803d;
+}
+
+.upload-error {
+    color: #dc2626;
+}
+
+.upload-loading {
+    color: #475569;
+}
+
+.documents-section {
+    margin-top: 30px;
+}
+
+.documents-section h3 {
+    margin-bottom: 15px;
+}
+
+.table-container {
+    overflow-x: auto;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+}
+
+#documents-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 750px;
+}
+
+#documents-table th,
+#documents-table td {
+    padding: 13px;
+    border-bottom: 1px solid #e2e8f0;
+    text-align: left;
+    font-size: 14px;
+}
+
+#documents-table th {
+    background: #f1f5f9;
+    color: #475569;
+}
+
+#documents-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+.document-status {
+    color: #15803d;
+    font-weight: bold;
+}
+
+.delete-button {
+    background: #dc2626;
+    padding: 7px 12px;
+    font-size: 12px;
+}
+
+.delete-button:hover {
+    background: #b91c1c;
+}
+
+.sources-container {
+    margin-top: 15px;
+    padding-top: 10px;
+    border-top: 1px solid #e2e8f0;
+    font-size: 13px;
+}
+
+.sources-container ul {
+    padding-left: 20px;
+    margin-bottom: 0;
+}
+
+.sources-container li {
+    margin: 6px 0;
+}
+
+.sources-container a {
+    color: #2563eb;
+    text-decoration: none;
+}
+
+.sources-container a:hover {
+    text-decoration: underline;
+}
+
+/* Mobile responsiveness */
+@media (max-width: 600px) {
+    .container {
+        margin: 10px;
+        padding: 15px;
+    }
+
+    #chat-box {
+        height: 400px;
+        padding: 12px;
+    }
+
+    .message {
+        max-width: 95%;
+    }
+
+    form {
+        flex-direction: column;
+    }
+
+    form button {
+        width: 100%;
+    }
+}
+.typing-indicator {
+    display: flex;
+    gap: 5px;
+    align-items: center;
+    padding: 14px 16px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    width: fit-content;
+    margin: 10px 0;
+}
+
+.typing-indicator span {
+    width: 7px;
+    height: 7px;
+    background: #64748b;
+    border-radius: 50%;
+    animation: typing 1.2s infinite ease-in-out;
+}
+
+.typing-indicator span:nth-child(2) {
+    animation-delay: 0.2s;
+}
+
+.typing-indicator span:nth-child(3) {
+    animation-delay: 0.4s;
+}
+
+@keyframes typing {
+    0%, 60%, 100% {
+        transform: translateY(0);
+        opacity: 0.4;
+    }
+    30% {
+        transform: translateY(-5px);
+        opacity: 1;
+    }
+}
+.message-time {
+    display: block;
+    margin-top: 8px;
+    font-size: 11px;
+    color: #94a3b8;
+    text-align: right;
+}
+.app-layout {
+    display: flex;
+    max-width: 1450px;
+    margin: 30px auto;
+    gap: 20px;
+    padding: 0 15px;
+    align-items: flex-start;
+}
+
+.sidebar {
+    width: 260px;
+    min-width: 260px;
+    background: white;
+    padding: 20px;
+    border-radius: 14px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+    min-height: 500px;
+}
+
+.sidebar h3 {
+    margin-top: 0;
+}
+
+#new-chat-button {
+    width: 100%;
+    margin-bottom: 20px;
+}
+
+#conversation-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.conversation-item {
+    padding: 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+}
+
+.conversation-item:hover {
+    background: #f1f5f9;
+}
+
+.conversation-item.active {
+    background: #dbeafe;
+    color: #1e40af;
+}
+
+.app-layout .container {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+@media (max-width: 750px) {
+    .app-layout {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        width: 100%;
+        min-width: 0;
+        min-height: auto;
+    }
+
+    .app-layout .container {
+        width: 100%;
+    }
+}
+.conversation-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.conversation-item span {
+    flex: 1;
+    min-width: 0;
+}
+
+.conversation-delete {
+    background: transparent;
+    color: #94a3b8;
+    padding: 2px 8px;
+    font-size: 20px;
+    line-height: 1;
+}
+
+.conversation-delete:hover {
+    background: #fee2e2;
+    color: #dc2626;
+}
+.conversation-rename {
+    background: transparent;
+    color: #64748b;
+    padding: 2px 8px;
+    font-size: 16px;
+    line-height: 1;
+}
+
+.conversation-rename:hover {
+    background: #dbeafe;
+    color: #2563eb;
+}
+/* Upload section */
+#upload-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 20px;
+    margin-top: 20px;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    background: #f8fafc;
+}
+
+#upload-form label {
+    font-size: 14px;
+    font-weight: 600;
+    color: #334155;
+}
+
+#upload-form input[type="file"],
+#upload-form input[type="url"] {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: white;
+    font-size: 14px;
+}
+
+#upload-form input:focus {
+    outline: none;
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+#upload-form p {
+    text-align: center;
+    margin: 5px 0;
+    color: #64748b;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#upload-button {
+    align-self: flex-start;
+    margin-top: inherit;
+}
+#documents-toggle {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0;
+    background: transparent;
+    color: #334155;
+    font-size: 18px;
+    font-weight: 600;
+}
+
+#documents-toggle:hover {
+    background: transparent;
+    color: #2563eb;
+}
+
+#documents-toggle-icon {
+    font-size: 13px;
+    transition: transform 0.2s ease;
+}
+
+#documents-content {
+    overflow: hidden;
+    transition: max-height 0.3s ease;
+}
+    </style>
+</head>
+
+<body>
+<div class="app-layout">
+
+    <!-- Chat History Sidebar -->
+    <aside class="sidebar">
+        <h3>Chat History</h3>
+
+        <button type="button" id="new-chat-button">
+            + New Chat
+        </button>
+
+        <input
+            type="text"
+            id="conversation-search"
+            placeholder="Search conversations..."
+        >
+
+        <div id="conversation-list">
+            Loading conversations...
+        </div>
+    </aside>
+
+    <!-- Main Application -->
+    <div class="container">
+
+        <h2>RAG Assistant</h2>
+
+    <div id="chat-box"></div>
+     <form id="chat-form">
+        {% csrf_token %}
+
+        <input
+            type="text"
+            id="question"
+            placeholder="Ask something about your documents..."
+            required
+        >
+
+        <button type="submit" id="send-button">Send</button>
+    </form>
+
+
+
+    <p id="upload-status"></p>
+    <div class="documents-section">
+    <h3>
+        <button
+            type="button"
+            id="documents-toggle"
+            aria-expanded="false"
+            aria-controls="documents-content"
+        >
+            <span id="documents-toggle-icon">▶</span>
+            Indexed Documents
+        </button>
+    </h3>
+
+    <div id="documents-content" style="display: none;">
+
+    <div class="table-container">
+        <table id="documents-table">
+            <thead>
+                <tr>
+                    <th>Document Name</th>
+                    <th>Type</th>
+                    <th>Uploaded Date</th>
+                    <th>File Size</th>
+                    <th>Chunks</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+
+            <tbody id="documents-list">
+                <tr>
+                    <td colspan="4">Loading documents...</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    </div>
+    </div>
+    <form id="upload-form" enctype="multipart/form-data">
+        {% csrf_token %}
+
+        <label for="file-input">Upload PDF or TXT:</label>
+        <input
+            type="file"
+            id="file-input"
+            name="file"
+            accept=".pdf,.txt"
+        >
+
+        <p>OR</p>
+
+        <label for="youtube-url">Add YouTube video:</label>
+        <input
+            type="url"
+            id="youtube-url"
+            name="youtube_url"
+            placeholder="Paste YouTube video URL"
+        >
+
+        <button type="submit" id="upload-button">
+            Upload
+        </button>
+    </form>
+
+   
+
+</div>
+</div>
+
+<script>
+    // SweetAlert toast notifications
+    const Toast = Swal.mixin({
+        toast: true,
+        position: "top-end",
+        showConfirmButton: false,
+        timer: 3000,
+        timerProgressBar: true
+    });
+
+    function showToast(message, icon = "success") {
+        Toast.fire({
+            icon: icon,
+            title: message
+        });
+    }
+
+    // SweetAlert confirmation dialog
+    async function showConfirmation(message, confirmText = "Yes, proceed") {
+        const result = await Swal.fire({
+            title: "Are you sure?",
+            text: message,
+            icon: "warning",
+            showCancelButton: true,
+            confirmButtonColor: "#2563eb",
+            cancelButtonColor: "#64748b",
+            confirmButtonText: confirmText,
+            cancelButtonText: "Cancel"
+        });
+
+        return result.isConfirmed;
+    }
+
+    // SweetAlert error dialog
+    function showError(message) {
+        return Swal.fire({
+            title: "Something went wrong",
+            text: message,
+            icon: "error",
+            confirmButtonColor: "#2563eb"
+        });
+    }
+    const form = document.getElementById("chat-form");
+    const chatBox = document.getElementById("chat-box");
+    const questionInput = document.getElementById("question");
+    const sendButton = document.getElementById("send-button");
+    let currentConversationId = null;
+    const conversationList = document.getElementById("conversation-list");
+    const conversationSearch = document.getElementById("conversation-search");
+
+    let allConversations = [];
+
+    conversationSearch.addEventListener("input", function () {
+        const searchTerm = this.value.toLowerCase().trim();
+
+        const filteredConversations = allConversations.filter(conversation =>
+            conversation.title.toLowerCase().includes(searchTerm)
+        );
+
+        renderConversations(filteredConversations);
+    });
+    async function loadConversations() {
+        try {
+            const response = await fetch("/conversations/");
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error("Failed to load conversations");
+            }
+
+            allConversations = data.conversations;
+
+            const searchTerm = conversationSearch.value.toLowerCase().trim();
+
+            const filteredConversations = allConversations.filter(conversation =>
+                conversation.title.toLowerCase().includes(searchTerm)
+            );
+
+            renderConversations(filteredConversations);
+
+        } catch (error) {
+            conversationList.textContent = error.message;
+        }
+    }
+    function renderConversations(conversations) {
+        conversationList.innerHTML = "";
+
+        if (conversations.length === 0) {
+            conversationList.textContent = "No conversations found.";
+            return;
+        }
+
+        conversations.forEach(conversation => {
+            const item = document.createElement("div");
+            item.className = "conversation-item";
+
+            if (conversation.id === currentConversationId) {
+                item.classList.add("active");
+            }
+
+            const title = document.createElement("span");
+            title.textContent = conversation.title;
+
+            const renameButton = document.createElement("button");
+            renameButton.textContent = "✎";
+            renameButton.className = "conversation-rename";
+            renameButton.title = "Rename conversation";
+
+            renameButton.addEventListener("click", event => {
+                event.stopPropagation();
+                renameConversation(conversation.id, conversation.title);
+            });
+
+            const deleteButton = document.createElement("button");
+            deleteButton.textContent = "×";
+            deleteButton.className = "conversation-delete";
+            deleteButton.title = "Delete conversation";
+
+            deleteButton.addEventListener("click", event => {
+                event.stopPropagation();
+                deleteConversation(conversation.id);
+            });
+
+            item.appendChild(title);
+            item.appendChild(renameButton);
+            item.appendChild(deleteButton);
+
+            item.addEventListener("click", () => {
+                openConversation(conversation.id);
+            });
+
+            conversationList.appendChild(item);
+        });
+    }
+    async function openConversation(conversationId) {
+        try {
+            const response = await fetch(
+                `/conversations/${conversationId}/`
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Failed to load conversation");
+            }
+
+            currentConversationId = data.id;
+
+            // Clear existing messages
+            chatBox.innerHTML = "";
+
+            // Restore conversation messages
+            data.messages.forEach(message => {
+                if (message.role === "user") {
+                    addMessage(
+                        message.content,
+                        "user",
+                        message.created_at
+                    );
+                } else if (message.role === "assistant") {
+                    addAssistantResponse(
+                        message.content,
+                        message.sources || [],
+                        message.created_at
+                    );
+                }
+            });
+
+            loadConversations();
+
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+    async function deleteConversation(conversationId) {
+        const confirmed = await showConfirmation(
+            "This conversation will be permanently deleted.",
+            "Yes, delete it"
+        );
+
+        if (!confirmed) return;
+
+        try {
+            const response = await fetch(
+                `/conversations/${conversationId}/delete/`,
+                {
+                    method: "POST",
+                    headers: {
+                        "X-CSRFToken": document.querySelector(
+                            "[name=csrfmiddlewaretoken]"
+                        ).value
+                    }
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Failed to delete conversation");
+            }
+
+            // Clear chat if the deleted conversation is currently open
+            if (currentConversationId === conversationId) {
+                currentConversationId = null;
+                chatBox.innerHTML = "";
+            }
+
+            await loadConversations();
+            showToast("Conversation deleted successfully");
+
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+    async function renameConversation(conversationId, currentTitle) {
+        const result = await Swal.fire({
+            title: "Rename conversation",
+            input: "text",
+            inputValue: currentTitle,
+            inputPlaceholder: "Enter conversation title",
+            showCancelButton: true,
+            confirmButtonText: "Save",
+            confirmButtonColor: "#2563eb",
+            cancelButtonColor: "#64748b",
+            inputValidator: (value) => {
+                if (!value.trim()) {
+                    return "Title cannot be empty.";
+                }
+            }
+        });
+
+        if (!result.isConfirmed) return;
+
+        const title = result.value.trim();
+
+
+        try {
+            const response = await fetch(
+                `/conversations/${conversationId}/rename/`,
+                {
+                    method: "POST",
+                    headers: {
+                        "X-CSRFToken": document.querySelector(
+                            "[name=csrfmiddlewaretoken]"
+                        ).value
+                    },
+                    body: new URLSearchParams({
+                        title: title
+                    })
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Failed to rename conversation");
+            }
+
+            await loadConversations();
+            showToast("Conversation renamed successfully");
+
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+    async function createNewChat() {
+        try {
+            const response = await fetch("/conversations/new/", {
+                method: "POST",
+                headers: {
+                    "X-CSRFToken": document.querySelector(
+                        "[name=csrfmiddlewaretoken]"
+                    ).value
+                }
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.error || "Failed to create chat");
+            }
+
+            currentConversationId = data.id;
+
+            // Clear the previous conversation
+            chatBox.innerHTML = "";
+
+            // Refresh sidebar
+            await loadConversations();
+
+            questionInput.focus();
+
+        } catch (error) {
+            showError(error.message);
+        }
+    }
+
+    form.addEventListener("submit", async function(event) {
+        event.preventDefault();
+
+        const question = questionInput.value.trim();
+
+        if (!question) return;
+
+        addMessage(question, "user");
+        questionInput.value = "";
+
+        sendButton.disabled = true;
+        sendButton.textContent = "Thinking...";
+
+        const typingIndicator = document.createElement("div");
+        typingIndicator.className = "typing-indicator";
+        typingIndicator.innerHTML = "<span></span><span></span><span></span>";
+
+        chatBox.appendChild(typingIndicator);
+        chatBox.scrollTop = chatBox.scrollHeight;
+
+        try {
+            const response = await fetch("/ask/", {
+                method: "POST",
+                headers: {
+                    "X-CSRFToken": document.querySelector(
+                        "[name=csrfmiddlewaretoken]"
+                    ).value
+                },
+                body: new URLSearchParams({
+                    question: question,
+                    conversation_id: currentConversationId || ""
+                })
+            });
+            const data = await response.json();
+            if (data.conversation_id) {
+                currentConversationId = data.conversation_id;
+            }
+            typingIndicator.remove();
+            if (!response.ok) {
+                throw new Error(data.error || "Request failed");
+            }
+
+            addAssistantResponse(data.answer, data.sources || []);
+            loadConversations();
+
+        } catch (error) {
+            typingIndicator.remove();
+            addMessage(error.message, "assistant");
+        }
+
+        sendButton.disabled = false;
+        sendButton.textContent = "Send";
+        questionInput.focus();
+    });
+    questionInput.addEventListener("keydown", function(event) {
+    if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            form.requestSubmit();
+        }
+    });
+
+   function addMessage(text, type, createdAt = null) {
+        const message = document.createElement("div");
+        message.className = "message " + type;
+
+        const content = document.createElement("div");
+        content.textContent = text;
+
+        const timestamp = document.createElement("small");
+        timestamp.className = "message-time";
+        timestamp.textContent = new Date(
+            createdAt || Date.now()
+        ).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+
+        message.appendChild(content);
+        message.appendChild(timestamp);
+
+        chatBox.appendChild(message);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+    function addAssistantResponse(answer, sources, createdAt = null) {
+        const message = document.createElement("div");
+        message.className = "message assistant";
+
+        // Display answer
+        const answerElement = document.createElement("div");
+        answerElement.textContent = answer;
+        message.appendChild(answerElement);
+
+        // Display citations
+        if (sources.length > 0) {
+            const sourcesContainer = document.createElement("div");
+            sourcesContainer.className = "sources-container";
+
+            const heading = document.createElement("strong");
+            heading.textContent = "Sources:";
+            sourcesContainer.appendChild(heading);
+
+            const sourceList = document.createElement("ul");
+
+            sources.forEach(source => {
+                const listItem = document.createElement("li");
+                // Clickable uploaded PDF/TXT
+                if (source.doc_id) {
+                    const link = document.createElement("a");
+
+                    link.href = `/documents/${encodeURIComponent(source.doc_id)}/view/`;
+                    link.textContent = source.name;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+
+                    listItem.appendChild(link);
+
+                // Clickable YouTube/external URL
+                } else if (source.url) {
+                    const link = document.createElement("a");
+
+                    link.href = source.url;
+                    link.textContent = source.name;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer";
+
+                    listItem.appendChild(link);
+
+                } else {
+                    listItem.textContent = source.name;
+                }
+
+                if (source.details) {
+                    listItem.appendChild(
+                        document.createTextNode(" | " + source.details)
+                    );
+                }
+
+                sourceList.appendChild(listItem);
+            });
+
+            sourcesContainer.appendChild(sourceList);
+            message.appendChild(sourcesContainer);
+        }
+
+        const timestamp = document.createElement("small");
+        timestamp.className = "message-time";
+        timestamp.textContent = new Date(
+            createdAt || Date.now()
+        ).toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit"
+        });
+
+        message.appendChild(timestamp);
+
+        chatBox.appendChild(message);
+        chatBox.scrollTop = chatBox.scrollHeight;
+    }
+const uploadForm = document.getElementById("upload-form");
+const uploadButton = document.getElementById("upload-button");
+const uploadStatus = document.getElementById("upload-status");
+const fileInput = uploadForm.querySelector('input[name="file"]');
+const youtubeInput = uploadForm.querySelector('input[name="youtube_url"]');
+
+fileInput.addEventListener("change", function () {
+    uploadStatus.textContent = "";
+    uploadStatus.className = "";
+
+    if (fileInput.files.length > 0) {
+        youtubeInput.value = "";
+    }
+});
+
+youtubeInput.addEventListener("input", function () {
+    uploadStatus.textContent = "";
+    uploadStatus.className = "";
+
+    if (youtubeInput.value.trim()) {
+        fileInput.value = "";
+    }
+});
+
+uploadForm.addEventListener("submit", async function (e) {
+    e.preventDefault();
+
+    if (!fileInput.files.length && !youtubeInput.value.trim()) {
+        uploadStatus.textContent = "Select a file or enter a YouTube URL.";
+        uploadStatus.className = "upload-error";
+        return;
+    }
+
+    const formData = new FormData(this);
+
+    uploadButton.disabled = true;
+    uploadButton.textContent = "Uploading...";
+    uploadStatus.textContent = "Processing and indexing...";
+    uploadStatus.className = "upload-loading";
+
+    try {
+        const response = await fetch("/upload/", {
+            method: "POST",
+            body: formData
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || data.message || "Upload failed");
+        }
+
+        uploadStatus.textContent = "";
+        showToast(data.message);
+
+        uploadForm.reset();
+        loadDocuments();
+
+    } catch (error) {
+        uploadStatus.textContent = "";
+        showToast(error.message, "error");
+
+    } finally {
+        uploadButton.disabled = false;
+        uploadButton.textContent = "Upload Document";
+    }
+});
+async function loadDocuments() {
+    const documentsList = document.getElementById("documents-list");
+    try {
+        const response = await fetch("/documents/");
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Failed to load documents");
+        }
+
+        documentsList.innerHTML = "";
+        if (data.documents.length === 0) {
+            documentsList.innerHTML = `
+                <tr>
+                    <td colspan="7">No documents indexed yet.</td>
+                </tr>
+            `;
+            return;
+        }
+
+        data.documents.forEach(doc => {
+            const row = document.createElement("tr");
+
+            let filename;
+
+            if (doc.source_type === "youtube_transcript") {
+                filename = "YouTube Video (" + doc.source.split("v=").pop() + ")";
+            } else {
+                filename = doc.source.split("/").pop();
+            }
+
+            // Format file size
+            let fileSize = "—";
+
+            if (doc.file_size !== null && doc.file_size !== undefined) {
+                fileSize = doc.file_size < 1024 * 1024
+                    ? (doc.file_size / 1024).toFixed(2) + " KB"
+                    : (doc.file_size / (1024 * 1024)).toFixed(2) + " MB";
+            }
+
+            // Format upload date
+            let uploadDate = "—";
+
+            if (doc.uploaded_at) {
+                uploadDate = new Date(doc.uploaded_at).toLocaleString();
+            }
+
+            row.innerHTML = `
+                <td></td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td>${doc.chunks}</td>
+                <td class="document-status">Indexed</td>
+                <td>
+                    <button type="button" class="delete-button"
+                            onclick="deleteDocument('${doc.doc_id}')">
+                        Delete
+                    </button>
+                </td>
+            `;
+
+            row.cells[0].textContent = filename;
+            row.cells[1].textContent =
+                doc.source_type === "youtube_transcript" ? "YouTube" : "File";
+            row.cells[2].textContent = uploadDate;
+            row.cells[3].textContent = fileSize;
+
+            documentsList.appendChild(row);
+        });
+
+    } catch (error) {
+        documentsList.innerHTML = `
+            <tr>
+                <td colspan="7">${error.message}</td>
+            </tr>
+        `;
+    }
+}
+loadDocuments();
+loadConversations();
+async function deleteDocument(docId) {
+
+    const confirmed = await showConfirmation(
+        "This document and its indexed chunks will be permanently deleted.",
+        "Yes, delete it"
+    );
+
+    if (!confirmed) return;
+
+    try {
+        const response = await fetch(
+            `/documents/${docId}/delete/`,
+            {
+                method: "POST",
+                headers: {
+                    "X-CSRFToken": document.querySelector(
+                        "[name=csrfmiddlewaretoken]"
+                    ).value
+                }
+            }
+        );
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Deletion failed");
+        }
+
+        showToast(
+            `${data.message}. ${data.chunks_deleted} chunks removed.`
+        );
+        loadDocuments();
+
+    } catch (error) {
+        showError(error.message);
+    }
+}
+document.getElementById("new-chat-button")
+    .addEventListener("click", createNewChat);
+
+const documentsToggle = document.getElementById("documents-toggle");
+const documentsContent = document.getElementById("documents-content");
+const documentsToggleIcon = document.getElementById("documents-toggle-icon");
+
+documentsToggle.addEventListener("click", function () {
+    const isExpanded =
+        documentsToggle.getAttribute("aria-expanded") === "true";
+
+    documentsToggle.setAttribute("aria-expanded", !isExpanded);
+
+    documentsContent.style.display = isExpanded ? "none" : "block";
+
+    documentsToggleIcon.textContent = isExpanded ? "▶" : "▼";
+});
+</script>
+
+</body>
+</html>

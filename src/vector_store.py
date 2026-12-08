@@ -4,9 +4,8 @@ from typing import List,Any
 from src.embedding import EmbeddingPipeline
 import numpy as np
 import faiss,pickle
-from collections import Counter
+from collections import Counter,defaultdict
 import hashlib
-from collections import defaultdict
 import tempfile
 
 
@@ -18,13 +17,23 @@ class FaissVectorStore:
         os.makedirs(self.persist_dir,exist_ok=True)
         self.index=None
         self.metadata=[]
-        self.embedding_model=embedding_model
-        self.model = SentenceTransformer(embedding_model)
+        # self.embedding_model=embedding_model
+        # self.model = SentenceTransformer(embedding_model)
+        # self.chunk_size = chunk_size
+        self.embedding_model = embedding_model
+        self._model = None
         self.chunk_size = chunk_size
         self.chunk_overlap = chunk_overlap
         if self.exists():
             self.load()
-        print(f"Loaded embedding model: {embedding_model}")
+        print(f"Configured embedding model: {embedding_model}")
+    @property
+    def model(self):
+        if self._model is None:
+            print(f"Loading embedding model: {self.embedding_model}")
+            self._model = SentenceTransformer(self.embedding_model)
+
+        return self._model
     def exists(self) -> bool:
         return os.path.exists(self.faiss_path) and os.path.exists(self.meta_path)
     
@@ -40,25 +49,38 @@ class FaissVectorStore:
                 print(f"Invalid metadata at index: {i}")
 
         print("========================================\n")
-    def build_from_documents(self, documents: List[Any]):
+    def build_from_documents(self, documents: List[Any])-> int:
 
         grouped_documents = {}
 
         
         for document in documents:
+            content_hash = document.metadata.get("content_hash")
             source = document.metadata.get("source", "unknown")
-            grouped_documents.setdefault(source, []).append(document)
+            group_key = content_hash or source
+            grouped_documents.setdefault(group_key, []).append(document)
 
         new_documents = []
 
 
-        for source, pages in grouped_documents.items():
+        for identifier, pages in grouped_documents.items():
 
-            if self.document_exists(source):
+            content_hash = pages[0].metadata.get("content_hash")
+            source = pages[0].metadata.get("source", "unknown")
+
+            if content_hash:
+                exists = any(
+                    metadata.get("content_hash") == content_hash
+                    for metadata in self.metadata
+                )
+            else:
+                exists = self.document_exists(source)
+
+            if exists:
                 print(f"Document already exists: {source}")
                 continue
 
-            doc_id = self.generate_document_id(source)
+            doc_id = self.generate_document_id(identifier)
 
             for page in pages:
                 page.metadata["doc_id"] = doc_id
@@ -68,7 +90,7 @@ class FaissVectorStore:
 
         if not new_documents:
             print("No new documents to add.")
-            return
+            return 0
 
         emb_pipe = EmbeddingPipeline(
             model_name=self.embedding_model,
@@ -126,6 +148,7 @@ class FaissVectorStore:
         )
 
         print(f"Vector store built and saved to {self.persist_dir}")
+        return len(metadatas)
     def add_embeddings(self, embeddings, metadatas=None):
         embeddings = np.asarray(embeddings, dtype=np.float32)
 
@@ -269,10 +292,10 @@ class FaissVectorStore:
         if index.ntotal != len(metadata):
             raise ValueError("FAISS index and metadata mismatch")
 
-        expected_dim = self.model.get_embedding_dimension()
+        # expected_dim = self.model.get_embedding_dimension()
 
-        if index.d != expected_dim:
-            raise ValueError("Embedding dimension mismatch")
+        # if index.d != expected_dim:
+        #     raise ValueError("Embedding dimension mismatch")
 
         self.index = index
         self.metadata = metadata
@@ -376,9 +399,11 @@ class FaissVectorStore:
 
             if doc_id not in documents:
                 documents[doc_id] = {
-                    "doc_id": doc_id,
+                   "doc_id": doc_id,
                     "source": metadata.get("source"),
                     "source_type": metadata.get("source_type", "file"),
+                    "uploaded_at": metadata.get("uploaded_at"),
+                    "file_size": metadata.get("file_size"),
                     "chunks": 0
                 }
 

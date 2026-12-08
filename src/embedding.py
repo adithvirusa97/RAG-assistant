@@ -2,11 +2,13 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 from typing import List,Any
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from functools import lru_cache
+
 
 
 class EmbeddingPipeline:
-    def __init__(self,model_name,chunk_size:int=1000,chunk_overlap:int=200,model=None):
-        self.model=model or SentenceTransformer(model_name)
+    def __init__(self,model_name,chunk_size:int=1000,chunk_overlap:int=100,model=None):
+        self.model=model or get_embedding_model(model_name)
         self.chunk_size=chunk_size
         self.chunk_overlap=chunk_overlap
         print(f"Loaded embedding model: {model_name}")
@@ -28,3 +30,10 @@ class EmbeddingPipeline:
         embeddings = self.model.encode(texts,show_progress_bar=True)
         print(f"Embeddings shape: {embeddings.shape}")
         return embeddings
+
+
+
+@lru_cache(maxsize=1)
+def get_embedding_model(model_name):
+    print(f"Loading embedding model: {model_name}")
+    return SentenceTransformer(model_name)

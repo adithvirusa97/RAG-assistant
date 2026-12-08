@@ -34,32 +34,41 @@ class RAGSearch:
 
             docs = load_all_documents(str(DATA_DIR))
 
-            if not docs:
-                raise ValueError("No documents available for ingestion")
+            if docs:
+                self.vectorstore.build_from_documents(docs)
+            else:
+                 print("No existing documents found. Starting with an empty vector store.")
 
-            self.vectorstore.build_from_documents(docs)
+            
 
         self.vectorstore.show_source_distribution()
 
-        groq_api_key = os.getenv("GROQ_API_KEY")
+        self._llm = None
 
-        if not groq_api_key:
-            raise ValueError("GROQ_API_KEY is missing")
+    @property
+    def llm(self):
+        if self._llm is None:
+            groq_api_key = GROQ_API_KEY
 
-        self.llm = ChatGroq(
-            groq_api_key=GROQ_API_KEY,
-            model_name=LLM_MODEL,
-            temperature=0.1,
-            max_tokens=1024
-        )
+            if not groq_api_key:
+                raise ValueError("GROQ_API_KEY is missing")
 
-        print(f"Groq LLM initialized: {LLM_MODEL}")
+            self._llm = ChatGroq(
+                groq_api_key=groq_api_key,
+                model_name=LLM_MODEL,
+                temperature=0.1,
+                max_tokens=1024
+            )
+
+            print(f"Groq LLM initialized: {LLM_MODEL}")
+
+        return self._llm
 
     def search_and_summarize(
         self,
         query: str,
         top_k: int = DEFAULT_TOP_K
-    ) -> str:
+    ) -> dict:
 
         results = self.vectorstore.query(query, top_k=top_k)
 
@@ -70,7 +79,10 @@ class RAGSearch:
         ]
 
         if not filtered_results:
-            return "I don't know based on the available documents."
+            return {
+                "answer": "I don't know based on the available documents.",
+                "sources": []
+            }
 
         texts = []
         sources = {}
@@ -88,18 +100,31 @@ class RAGSearch:
 
             if source:
                 page = metadata.get("page")
+                doc_id = metadata.get("doc_id")
 
-                source_key = (source, page)
+                source_key = doc_id or source
 
                 if source_key not in sources:
                     sources[source_key] = {
                         "source": source,
-                        "page": page,
-                        "score": result["score"]
+                        "pages": [],
+                        "score": result["score"],
+                        "doc_id": doc_id
                     }
 
+                if page is not None and page not in sources[source_key]["pages"]:
+                    sources[source_key]["pages"].append(page)
+
+                sources[source_key]["score"] = max(
+                    sources[source_key]["score"],
+                    result["score"]
+                )
+
         if not texts:
-            return "No relevant documents found."
+            return {
+                "answer": "No relevant documents found.",
+                "sources": []
+            }
 
         context = "\n\n".join(texts)
 
@@ -124,37 +149,16 @@ class RAGSearch:
 
         answer = response.content
 
-        citation_text = []
+        return {
+            "answer": answer,
+            "sources": list(sources.values())
+        }
 
-        for index, item in enumerate(sources.values(), start=1):
-
-            source = item["source"]
-            page = item["page"]
-            score = item["score"]
-
-            if source.startswith("http"):
-                source_name = source
-            else:
-                source_name = os.path.basename(source)
-
-            citation = f"{index}. {source_name}"
-
-            if page is not None and not source.startswith("http"):
-                citation += f" | Page: {page + 1}"
-
-            citation += f" | Relevance: {score:.2f}"
-
-            citation_text.append(citation)
-
-        if citation_text:
-            answer += "\n\nSources:\n" + "\n".join(citation_text)
-
-        return answer
-    
     def add_youtube_video(self, url: str):
         video_id = extract_youtube_video_id(url)
 
         print(f"Processing video: {video_id}")
+
         existing_video_ids = {
             item.get("video_id")
             for item in self.vectorstore.metadata
@@ -163,16 +167,29 @@ class RAGSearch:
 
         if video_id in existing_video_ids:
             print(f"Video already exists: {video_id}")
-            return
+
+            return {
+                "success": False,
+                "duplicate": True,
+                "video_id": video_id,
+                "message": "This YouTube video has already been added"
+            }
 
         document = load_youtube_transcript(video_id)
 
-        print("VIDEO METADATA:", document.metadata)
-        print("TRANSCRIPT PREVIEW:")
-        print(document.page_content[:500])
+        if not document.page_content.strip():
+            raise ValueError("No transcript content found for this video")
 
-        self.vectorstore.build_from_documents([document])
+        chunks_added = self.vectorstore.build_from_documents([document])
 
         self.vectorstore.debug_index()
 
         print(f"YouTube video added: {video_id}")
+
+        return {
+            "success": True,
+            "duplicate": False,
+            "video_id": video_id,
+            "chunks_added": chunks_added,
+            "message": "YouTube video indexed successfully"
+        }

@@ -1,9 +1,7 @@
 import os
 from pathlib import Path
 from typing import Any,List
-from langchain_community.document_loaders import PyMuPDFLoader,PyPDFLoader,TextLoader,Docx2txtLoader,JSONLoader,CSVLoader,SQLDatabaseLoader
-from langchain_community.document_loaders.excel import UnstructuredExcelLoader
-from langchain_text_splitters import RecursiveCharacterTextSplitter
+from langchain_community.document_loaders import PyMuPDFLoader,TextLoader,CSVLoader
 
 import re
 from urllib.parse import urlparse, parse_qs
@@ -14,9 +12,16 @@ from youtube_transcript_api import YouTubeTranscriptApi
 
 def load_all_documents(data_dir: str) -> List[Any]:
     data_path = Path(data_dir).resolve()
+    uploads_path = (data_path / "uploads").resolve()
+
+    def is_upload_file(file):
+        return uploads_path in file.resolve().parents
     documents = []
 
-    pdf_files = list(data_path.glob("**/*.pdf"))
+    pdf_files = [
+        file for file in data_path.glob("**/*.pdf")
+        if not is_upload_file(file)
+    ]
     print(f"Found {len(pdf_files)} PDF files")
 
     for file in pdf_files:
@@ -33,7 +38,10 @@ def load_all_documents(data_dir: str) -> List[Any]:
         except Exception as e:
             print(f"[ERROR] Failed to load PDF {file}: {e}")
 
-    text_files = list(data_path.glob("**/*.txt"))
+    text_files = [
+        file for file in data_path.glob("**/*.txt")
+        if not is_upload_file(file)
+    ]
     print(f"\nFound {len(text_files)} TXT files")
 
     for file in text_files:
@@ -50,7 +58,10 @@ def load_all_documents(data_dir: str) -> List[Any]:
         except Exception as e:
             print(f"[ERROR] Failed to load text {file}: {e}")
 
-    csv_files = list(data_path.glob("**/*.csv"))
+    csv_files = [
+        file for file in data_path.glob("**/*.csv")
+        if not is_upload_file(file)
+    ]
     print(f"\nFound {len(csv_files)} CSV files")
 
     for file in csv_files:
