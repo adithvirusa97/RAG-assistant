@@ -171,26 +171,28 @@ GROQ_API_KEY=your_groq_api_key
 For a local development setup, export the following environment variables:
 
 ```bash
-export DB_NAME=rag_chat
-export DB_USER=rag_user
-export DB_PASSWORD=your_database_password
+export POSTGRES_DB=rag_chat
+export POSTGRES_USER=rag_user
+export POSTGRES_PASSWORD=your_database_password
 export DB_HOST=localhost
 export DB_PORT=5432
 ```
 
 ### Docker PostgreSQL Configuration
 
-For Docker Compose, create `env/docker.env`:
+For Docker Compose, create `env/docker.env` with the following environment variables:
 
 ```dotenv
 POSTGRES_DB=rag_chat
 POSTGRES_USER=rag_user
 POSTGRES_PASSWORD=your_database_password
+DB_HOST=db
+DB_PORT=5432
 ```
 
-Docker Compose passes the corresponding database settings to the Django container.
+Docker Compose loads these environment variables into the respective containers.
 
-Keep real API keys and passwords out of source control. The `env/`, `data/`, and `faiss_store/` directories contain local or runtime data and should be excluded from Git.
+Keep actual database passwords and API keys out of source control. The `env/`, `data/`, and `faiss_store/` directories contain environment-specific or runtime data and should be excluded from Git.
 
 ## Running Locally
 
